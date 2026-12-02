@@ -49,6 +49,7 @@ Future<void> main() async {
         version: info.version,
         platform: Platform.isIOS ? 'ios' : 'android',
       ),
+      packageName: info.packageName,
     ),
   );
 }
@@ -60,6 +61,7 @@ class MashilApp extends StatelessWidget {
     required this.deepLinks,
     required this.appInfo,
     required this.language,
+    this.packageName = '',
     this.kakaoReady,
   });
 
@@ -70,6 +72,9 @@ class MashilApp extends StatelessWidget {
   final Future<void>? kakaoReady;
   final AppInfo appInfo;
   final AppLanguage language;
+
+  /// 스토어 주소를 서버가 주지 않을 때 쓴다 (Android 패키지 이름)
+  final String packageName;
 
   @override
   Widget build(BuildContext context) {
@@ -86,6 +91,7 @@ class MashilApp extends StatelessWidget {
       child: _VersionGate(
         checker: VersionChecker(config.apiBaseUrl),
         appInfo: appInfo,
+        packageName: packageName,
         child: WebShellScreen(
           config: config,
           deepLinks: deepLinks,
@@ -147,11 +153,13 @@ class _VersionGate extends StatefulWidget {
   const _VersionGate({
     required this.checker,
     required this.appInfo,
+    required this.packageName,
     required this.child,
   });
 
   final VersionChecker checker;
   final AppInfo appInfo;
+  final String packageName;
   final Widget child;
 
   @override
@@ -166,9 +174,14 @@ class _VersionGateState extends State<_VersionGate> {
   }
 
   Future<void> _check() async {
-    final r = await widget.checker.check(
-      widget.appInfo.platform,
-      widget.appInfo.version,
+    // 서버가 스토어 주소를 주지 않아도 강제 업데이트가 막다른 길이 되지 않게 (VersionChecker.withStoreFallback)
+    final r = VersionChecker.withStoreFallback(
+      await widget.checker.check(
+        widget.appInfo.platform,
+        widget.appInfo.version,
+      ),
+      platform: widget.appInfo.platform,
+      packageName: widget.packageName,
     );
     if (!mounted || r.kind == UpdateKind.none) return;
     final force = r.kind == UpdateKind.required;
@@ -189,12 +202,7 @@ class _VersionGateState extends State<_VersionGate> {
                   child: Text(l.later),
                 ),
               FilledButton(
-                onPressed: r.storeUrl == null
-                    ? null
-                    : () => launchUrl(
-                        Uri.parse(r.storeUrl!),
-                        mode: LaunchMode.externalApplication,
-                      ),
+                onPressed: r.storeUrls.isEmpty ? null : () => _openStore(r.storeUrls),
                 child: Text(l.update),
               ),
             ],
@@ -202,6 +210,17 @@ class _VersionGateState extends State<_VersionGate> {
         );
       },
     );
+  }
+
+  /// 앞 주소부터 열어 보고, 열 앱이 없으면 다음 주소로 (market:// → https)
+  static Future<void> _openStore(List<String> urls) async {
+    for (final url in urls) {
+      try {
+        if (await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication)) return;
+      } catch (_) {
+        // 다음 주소로
+      }
+    }
   }
 
   @override

@@ -142,7 +142,7 @@ class MashilJsBridge {
         return {'ok': await location.openAppSettings()};
 
       case 'openDirections':
-        final lat = _num(m.params['lat']), lng = _num(m.params['lng']);
+        final lat = _coord(m.params['lat'], 90), lng = _coord(m.params['lng'], 180);
         if (lat == null || lng == null) return {'ok': false, 'reason': 'invalidParams'};
         final mode = m.params['mode'] == 'car' ? DirectionsMode.car : DirectionsMode.walk;
         final app = await launcher.openDirections(lat, lng, (m.params['name'] as String?) ?? '목적지', mode: mode);
@@ -284,7 +284,17 @@ class MashilJsBridge {
     await runJavaScript(bridgeEventScript(name, data));
   }
 
-  static double? _num(Object? v) => v is num ? v.toDouble() : (v is String ? double.tryParse(v) : null);
+  /// 유한한 수만 (NaN, ±Infinity 와 그 문자열은 null: double.tryParse 는 "NaN", "Infinity" 도 읽는다)
+  static double? _num(Object? v) {
+    final d = v is num ? v.toDouble() : (v is String ? double.tryParse(v) : null);
+    return d != null && d.isFinite ? d : null;
+  }
+
+  /// 좌표: 유한하고 ±[limit] 안 (위도 90, 경도 180). 웹이 좌표를 넘기는 메서드는 모두 이것으로 읽는다
+  static double? _coord(Object? v, double limit) {
+    final d = _num(v);
+    return d != null && d.abs() <= limit ? d : null;
+  }
 
   static AuthProvider? _provider(Object? v) {
     for (final p in AuthProvider.values) {
