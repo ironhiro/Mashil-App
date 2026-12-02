@@ -72,6 +72,7 @@ android {
 
     buildTypes {
         release {
+            // R8 축소는 Flutter 플러그인이 켠다. 앱 쪽 keep 규칙은 app/proguard-rules.pro (있으면 플러그인이 저절로 더한다)
             signingConfig = signingConfigs.findByName("upload") ?: signingConfigs.getByName("debug")
         }
     }

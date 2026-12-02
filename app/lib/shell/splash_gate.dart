@@ -12,6 +12,7 @@ import '../theme.dart';
 /// 웹뷰는 연출 뒤에서 이미 불러온다. [ready] 를 주면 문은 그것이 true 가 될 때까지 닫힌 채 기다린다
 /// (첫 페이지가 뜨기 전의 빈 웹뷰가 보이지 않도록). 아무리 늦어도 [maxWait] 뒤에는 연다.
 /// 기기 설정에서 애니메이션을 줄였으면(`disableAnimations`) 준비되는 대로 연출 없이 들어간다.
+/// 닫힌 채로 [waitHintAfter] 를 넘기면 문 아래에 로딩 칸 세 개를 보인다 (멈춘 것처럼 보이지 않게).
 class SplashGate extends StatefulWidget {
   const SplashGate({super.key, required this.child, this.ready});
 
@@ -29,6 +30,15 @@ class SplashGate extends StatefulWidget {
   /// 첫 프레임 뒤 문을 열기 전까지 기다리는 시간
   static const startDelay = Duration(milliseconds: 500);
 
+  /// 닫힌 문으로 이만큼 기다리면 문 아래에 로딩 칸을 보인다 (첫 프레임부터)
+  static const waitHintAfter = Duration(milliseconds: 1500);
+
+  /// 로딩 칸이 한 칸 옮겨 가는 간격. 부드럽게 움직이지 않고 끊어서 바뀐다 (docs/07-ui-design.md 움직임)
+  static const waitHintStep = Duration(milliseconds: 360);
+
+  /// 로딩 칸 (테스트에서 찾는 용도)
+  static const waitHintKey = ValueKey('splash-wait-hint');
+
   /// 연출 덮개 (테스트에서 찾는 용도)
   static const overlayKey = ValueKey('splash-overlay');
 
@@ -45,6 +55,10 @@ class _SplashGateState extends State<SplashGate>
   bool _done = false;
   bool _started = false;
   final _childKey = GlobalKey();
+
+  // 로딩 칸: null 이면 숨김, 아니면 채워진 칸 번호 (0~2). 애니메이션 줄이기면 0 에 멈춰 있다
+  final _waitStep = ValueNotifier<int?>(null);
+  Timer? _waitTimer;
 
   // 구간 (전체 1.4초 기준): 잠깐 멈춤 → 문 열림 → 바닥 빛 → 멈춤 → 사라짐
   static const _open = Interval(0.12, 0.58, curve: Curves.easeOutCubic);
@@ -64,13 +78,25 @@ class _SplashGateState extends State<SplashGate>
     // 첫 화면이 실제로 그려지고 시스템 스플래시가 걷힌 뒤에 연다. 바로 시작하면 시작 직후의 버벅임 동안
     // 애니메이션 시간이 흘러가 버려, 문이 열리는 모습 없이 끝나 버린다.
     WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!_isReady) {
+        _waitTimer = Timer(SplashGate.waitHintAfter, () {
+          _waitStep.value = 0;
+          if (reduceMotion) return;
+          _waitTimer = Timer.periodic(
+            SplashGate.waitHintStep,
+            (_) => _waitStep.value = ((_waitStep.value ?? 0) + 1) % 3,
+          );
+        });
+      }
       await Future.wait([
         Future<void>.delayed(
           reduceMotion ? Duration.zero : SplashGate.startDelay,
         ),
         _whenReady(),
       ]);
+      _waitTimer?.cancel();
       if (!mounted) return;
+      _waitStep.value = null;
       if (reduceMotion) {
         setState(() => _done = true);
         return;
@@ -104,6 +130,8 @@ class _SplashGateState extends State<SplashGate>
 
   @override
   void dispose() {
+    _waitTimer?.cancel();
+    _waitStep.dispose();
     _c.dispose();
     super.dispose();
   }
@@ -129,20 +157,64 @@ class _SplashGateState extends State<SplashGate>
                   child: ColoredBox(
                     key: SplashGate.overlayKey,
                     color: bg,
-                    child: Center(
-                      child: CustomPaint(
-                        size: const Size.square(DoorPainter.canvasDp),
-                        painter: DoorPainter(
-                          open: _open.transform(_c.value),
-                          floor: _floor.transform(_c.value),
-                          dark: dark,
+                    child: Stack(
+                      alignment: Alignment.center,
+                      children: [
+                        CustomPaint(
+                          size: const Size.square(DoorPainter.canvasDp),
+                          painter: DoorPainter(
+                            open: _open.transform(_c.value),
+                            floor: _floor.transform(_c.value),
+                            dark: dark,
+                          ),
                         ),
-                      ),
+                        // 문은 그대로 가운데에 두고 (시스템 스플래시와 같은 자리), 칸은 그 아래에 띄운다
+                        Transform.translate(
+                          offset: const Offset(0, DoorPainter.doorDp / 2 + 36),
+                          child: ValueListenableBuilder<int?>(
+                            valueListenable: _waitStep,
+                            builder: (context, step, _) => step == null
+                                ? const SizedBox.shrink()
+                                : _WaitCells(
+                                    key: SplashGate.waitHintKey,
+                                    filled: step,
+                                    color: MashilColors.of(context).text,
+                                  ),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ),
               );
             },
+          ),
+      ],
+    );
+  }
+}
+
+/// 로딩 칸 세 개: 한 칸만 채워지고 그 칸이 끊어서 옮겨 간다 (웹의 로딩 칸과 같은 모양, 회전·페이드 없음).
+class _WaitCells extends StatelessWidget {
+  const _WaitCells({super.key, required this.filled, required this.color});
+
+  final int filled;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (var i = 0; i < 3; i++)
+          Container(
+            width: 9,
+            height: 9,
+            margin: const EdgeInsets.symmetric(horizontal: 2),
+            decoration: BoxDecoration(
+              color: i == filled ? color : null,
+              border: Border.all(color: color, width: 1.5),
+            ),
           ),
       ],
     );
@@ -162,7 +234,8 @@ class DoorPainter extends CustomPainter {
   final double floor;
   final bool dark;
 
-  /// Android 12 스플래시 아이콘 영역 240dp 안에서 문 높이 110dp (make_icons.py 와 같게)
+  /// 문 높이 110dp. Android 12 스플래시는 아이콘 그림(240dp 로 그린 것)을 288dp 로 늘려 보여 주므로
+  /// make_icons.py 가 그만큼 줄여 그려서 화면에서는 같은 크기가 된다
   static const canvasDp = 240.0;
   static const doorDp = 110.0;
 

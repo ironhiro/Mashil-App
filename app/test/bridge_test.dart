@@ -307,6 +307,26 @@ void main() {
     expect(results['p2'], {'ok': false, 'reason': 'busy'});
   });
 
+  test('openDirections: 유한하지 않거나 범위 밖 좌표는 invalidParams (e-app-static-06)', () async {
+    final b = bridge();
+    for (final p in <Map<String, Object?>>[
+      {'lat': 'NaN', 'lng': 'NaN'},
+      {'lat': 'Infinity', 'lng': 127},
+      {'lat': 37.5, 'lng': '-Infinity'},
+      {'lat': 90.0001, 'lng': 127},
+      {'lat': -91, 'lng': 127},
+      {'lat': 37.5, 'lng': 180.5},
+      {'lat': 999, 'lng': -999},
+    ]) {
+      await b.onMessage(msg('n', 'openDirections', {...p, 'name': 'x'}));
+      expect(reply(scripts.last).$2, {'ok': false, 'reason': 'invalidParams'}, reason: '$p');
+    }
+    expect(launcher.opened, isEmpty);
+    // 경계 값은 받는다
+    await b.onMessage(msg('edge', 'openDirections', {'lat': -90, 'lng': '180', 'name': 'x'}));
+    expect(reply(scripts.last).$2['ok'], isTrue);
+  });
+
   test('openDirections 파라미터 검사', () async {
     final b = bridge();
     await b.onMessage(msg('d1', 'openDirections', {'lat': 37.1, 'lng': '127.2', 'name': '역'}));
@@ -525,6 +545,30 @@ void main() {
       expect(VersionChecker.decide('1.1.0', '1.1.0', '1.2.0', 's').kind, UpdateKind.recommended);
       expect(VersionChecker.decide('1.2.0', '1.1.0', '1.2.0', 's').kind, UpdateKind.none);
       expect(VersionChecker.decide('1.2.0', null, null, null).kind, UpdateKind.none);
+    });
+    test('스토어 주소가 없을 때: Android 는 Play 주소로, iOS 는 강제를 권장으로', () {
+      VersionCheckResult f(VersionCheckResult r, String platform) =>
+          VersionChecker.withStoreFallback(r, platform: platform, packageName: 'dev.ironhiro.mashil');
+      const required = VersionCheckResult(UpdateKind.required, latest: '1.2.0');
+      final a = f(required, 'android');
+      expect(a.kind, UpdateKind.required);
+      expect(a.storeUrls, [
+        'market://details?id=dev.ironhiro.mashil',
+        'https://play.google.com/store/apps/details?id=dev.ironhiro.mashil',
+      ]);
+      expect(a.latest, '1.2.0');
+      // 빈 문자열, 열 수 없는 주소도 없는 것으로 본다
+      expect(f(const VersionCheckResult(UpdateKind.required, storeUrl: '  '), 'android').storeUrls.length, 2);
+      expect(f(const VersionCheckResult(UpdateKind.required, storeUrl: 'javascript:alert(1)'), 'android').storeUrl,
+          'market://details?id=dev.ironhiro.mashil');
+      final i = f(required, 'ios');
+      expect(i.kind, UpdateKind.recommended);
+      expect(i.storeUrls, isEmpty);
+      expect(f(const VersionCheckResult(UpdateKind.recommended), 'ios').kind, UpdateKind.recommended);
+      // 서버가 준 주소는 그대로
+      const given = VersionCheckResult(UpdateKind.required, storeUrl: 'https://apps.apple.com/app/id1');
+      expect(f(given, 'ios'), same(given));
+      expect(f(VersionCheckResult.none, 'android'), same(VersionCheckResult.none));
     });
   });
 
