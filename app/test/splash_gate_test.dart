@@ -72,6 +72,60 @@ void main() {
     expect(find.byKey(SplashGate.overlayKey), findsNothing);
   });
 
+  testWidgets('닫힌 채 waitHintAfter 를 넘기면 로딩 칸이 뜨고 끊어서 옮겨 가다가, 문이 열리면 사라진다', (tester) async {
+    int filled() => tester
+        .widgetList<Container>(find.descendant(of: find.byKey(SplashGate.waitHintKey), matching: find.byType(Container)))
+        .toList()
+        .indexWhere((c) => (c.decoration! as BoxDecoration).color != null);
+    final ready = ValueNotifier(false);
+    await tester.pumpWidget(app(ready: ready));
+    await tester.pump();
+    await tester.pump(SplashGate.waitHintAfter - const Duration(milliseconds: 50));
+    expect(find.byKey(SplashGate.waitHintKey), findsNothing);
+    await tester.pump(const Duration(milliseconds: 60));
+    expect(filled(), 0);
+    await tester.pump(SplashGate.waitHintStep);
+    expect(filled(), 1);
+    await tester.pump(SplashGate.waitHintStep * 2);
+    expect(filled(), 0);
+
+    ready.value = true;
+    await tester.pump();
+    await tester.pump();
+    expect(find.byKey(SplashGate.waitHintKey), findsNothing);
+    await runOut(tester);
+    expect(find.byKey(SplashGate.overlayKey), findsNothing);
+  });
+
+  testWidgets('곧 준비되면 로딩 칸은 뜨지 않는다', (tester) async {
+    final ready = ValueNotifier(false);
+    await tester.pumpWidget(app(ready: ready));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 800));
+    ready.value = true;
+    await tester.pump();
+    await tester.pump(SplashGate.waitHintAfter);
+    expect(find.byKey(SplashGate.waitHintKey), findsNothing);
+    await runOut(tester);
+  });
+
+  testWidgets('애니메이션 줄이기면 로딩 칸은 뜨되 움직이지 않는다', (tester) async {
+    final ready = ValueNotifier(false);
+    await tester.pumpWidget(app(reduceMotion: true, ready: ready));
+    await tester.pump();
+    await tester.pump(SplashGate.waitHintAfter + const Duration(milliseconds: 10));
+    expect(find.byKey(SplashGate.waitHintKey), findsOneWidget);
+    await tester.pump(SplashGate.waitHintStep * 2);
+    final cells = tester
+        .widgetList<Container>(find.descendant(of: find.byKey(SplashGate.waitHintKey), matching: find.byType(Container)))
+        .toList();
+    expect(cells.indexWhere((c) => (c.decoration! as BoxDecoration).color != null), 0);
+    ready.value = true;
+    await tester.pump();
+    await tester.pump();
+    expect(find.byKey(SplashGate.overlayKey), findsNothing);
+  });
+
   testWidgets('연출이 끝나도 메인을 새로 만들지 않는다 (웹뷰가 다시 불러오지 않도록)', (tester) async {
     var created = 0;
     await tester.pumpWidget(MaterialApp(home: SplashGate(child: _Counted(() => created++))));

@@ -151,7 +151,9 @@ def glyph(px_canvas, door_h_px, night, closed=False):
         c.rect(g["frame"], LIGHT, r=2)
         c.poly(g["leaf"], WHITE)
     else:  # light launch bg (paper 656 C #DDE5ED): blue outlined glyph (흰 문은 밝은 바탕에 묻힌다)
-        c.rect((x0 - 1.5, y0 - 1.5, x1 + 1.5, y1 + 1.5), None, r=3.5, outline=BG, width=3)
+        # Pillow 는 외곽선을 상자 안쪽으로 그린다. Flutter(DoorPainter)는 (31.5,20.5)~(68.5,81.5) 가운데 선에 두께 3 이라
+        # 바깥 끝이 (30,19)~(70,83). 같은 모양이 되게 상자를 바깥 끝에 맞춘다 (전에는 문이 3 단위 작게 나왔다)
+        c.rect((x0 - 3, y0 - 3, x1 + 3, y1 + 3), None, r=5, outline=BG, width=3)
         c.poly(g["leaf"], BG)
     c.circle(*handle, RED)
     return c.out()
@@ -173,8 +175,9 @@ def main():
             q = "-night" if night else ""
             # legacy launch screen: 96dp bitmap, door ~80dp tall
             save(glyph(round(96 * d), 80 * d, night, closed=True), RES / f"drawable{q}-{name}/launch_icon.png")
-            # Android 12 splash: 240dp icon area, content inside 160dp circle
-            save(glyph(round(240 * d), 110 * d, night, closed=True), RES / f"drawable{q}-{name}/splash_icon.png")
+            # Android 12 splash: 아이콘 배경이 없으면 시스템이 이 그림을 288dp 로 늘려 그린다 (가운데 192dp 원 안만 보임).
+            # 화면에서 문 높이가 Flutter 와 같은 110dp 가 되게 240/288 로 줄여 그린다
+            save(glyph(round(240 * d), 110 * d * 240 / 288, night, closed=True), RES / f"drawable{q}-{name}/splash_icon.png")
 
     import json
 
